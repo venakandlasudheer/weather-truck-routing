@@ -1,0 +1,14 @@
+# Render Blueprint: one Docker web service serving both the API and the React app.
+services:
+  - type: web
+    name: weather-aware-truck-routing
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health/
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: MAPBOX_TOKEN
+        sync: false   # paste your Mapbox public token in the Render dashboard
