@@ -126,7 +126,7 @@ class CorridorAndHeatmapTests(SimpleTestCase):
     def test_corridor_is_bounded_and_unique(self):
         paths = [make_path(DIRECT), make_path(NORTHERN)]
         points = corridor.corridor_points(paths)
-        self.assertTrue(10 < len(points) <= 700)
+        self.assertTrue(10 < len(points) <= 220)
         self.assertEqual(len(points), len({tuple(p) for p in points}))
 
     def test_corridor_widens_beyond_the_road(self):

@@ -14,9 +14,9 @@ LatLon = list[float]
 
 def corridor_points(
     paths: Sequence[RoutePath],
-    step_miles: float = 25.0,
+    step_miles: float = 40.0,
     buffer_miles: float = 12.0,
-    max_points: int = 700,
+    max_points: int = 220,
     cell_deg: float = 0.15,
 ) -> list[LatLon]:
     step = step_miles

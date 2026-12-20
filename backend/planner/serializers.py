@@ -53,7 +53,7 @@ class HeatmapSerializer(serializers.Serializer):
     points = serializers.ListField(
         child=serializers.ListField(child=serializers.FloatField(), min_length=2, max_length=2),
         min_length=1,
-        max_length=800,
+        max_length=400,
     )
     departure = serializers.DateTimeField()
     load_weight_lb = serializers.FloatField(min_value=1, max_value=MAX_LOAD_LB)

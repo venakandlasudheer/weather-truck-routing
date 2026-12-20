@@ -4,11 +4,16 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .serializers import AnalyzeSerializer, HeatmapSerializer, to_place
-from .services import analysis, heatmap, mapbox
+from .services import analysis, heatmap, mapbox, weather
 
 
 def health(_request):
     return JsonResponse({"status": "ok"})
+
+
+def weather_health(_request):
+    """Makes one real Open-Meteo request and reports the outcome (deployment diagnostics)."""
+    return JsonResponse(weather.probe())
 
 
 class GeocodeView(APIView):

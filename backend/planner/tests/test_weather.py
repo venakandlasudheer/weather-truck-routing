@@ -57,7 +57,7 @@ class WeatherTests(SimpleTestCase):
     def test_points_are_batched_deduplicated_and_cached(self):
         points = [(30 + i * 0.01 * 3, -95.0) for i in range(120)]  # 120 distinct 0.03-degree-spaced points
 
-        def fake_get(url, params, timeout):
+        def fake_get(url, params, timeout, headers=None):
             n = len(params["latitude"].split(","))
             return ok([block() for _ in range(n)])
 
@@ -86,3 +86,49 @@ class WeatherTests(SimpleTestCase):
         with patch.object(weather.requests, "get", return_value=ok(block())) as get:
             weather.fetch_hourly([(35.0, -95.0)], START, far)
         self.assertEqual(get.call_args.kwargs["params"]["end_date"], "2027-01-02")
+
+
+def limited(reason, status=429):
+    r = MagicMock(status_code=status)
+    r.json.return_value = {"error": True, "reason": reason}
+    return r
+
+
+class RateLimitTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        for target in (patch.object(weather.time, "sleep"), patch.object(weather, "datetime", wraps=datetime)):
+            mocked = target.start()
+            self.addCleanup(target.stop)
+        mocked.now.return_value = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+
+    def test_transient_429_is_retried_then_succeeds(self):
+        responses = [limited("Too many concurrent requests"), ok(block())]
+        with patch.object(weather.requests, "get", side_effect=responses) as get:
+            weather.fetch_hourly([(35.0, -95.0)], START, START)
+        self.assertEqual(get.call_count, 2)
+
+    def test_429_message_includes_the_services_reason(self):
+        with patch.object(weather.requests, "get", return_value=limited("Minutely API request limit exceeded.")) as get:
+            with self.assertRaisesRegex(UpstreamError, "Minutely API request limit exceeded"):
+                weather.fetch_hourly([(35.0, -95.0)], START, START)
+        self.assertEqual(get.call_count, weather.ATTEMPTS)
+
+    def test_hourly_or_daily_limits_are_not_retried(self):
+        with patch.object(weather.requests, "get", return_value=limited("Hourly API request limit exceeded.")) as get:
+            with self.assertRaisesRegex(UpstreamError, "Hourly"):
+                weather.fetch_hourly([(35.0, -95.0)], START, START)
+        self.assertEqual(get.call_count, 1)
+
+    def test_server_errors_report_the_status(self):
+        with patch.object(weather.requests, "get", return_value=limited("boom", status=503)):
+            with self.assertRaisesRegex(UpstreamError, "HTTP 503"):
+                weather.fetch_hourly([(35.0, -95.0)], START, START)
+
+    def test_probe_reports_success_and_failure(self):
+        with patch.object(weather.requests, "get", return_value=ok(block())):
+            self.assertTrue(weather.probe()["ok"])
+        with patch.object(weather.requests, "get", return_value=limited("Daily API request limit exceeded.")):
+            result = weather.probe()
+        self.assertFalse(result["ok"])
+        self.assertIn("Daily", result["message"])

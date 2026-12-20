@@ -4,7 +4,9 @@ All requests ask for mph / inches / UTC so the values line up with the risk tabl
 """
 from __future__ import annotations
 
+import logging
 import math
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -23,6 +25,15 @@ CACHE_TTL = 30 * 60
 HOURLY = "wind_speed_10m,wind_gusts_10m,rain,showers,snowfall,temperature_2m"
 
 LatLon = tuple[float, float]
+
+logger = logging.getLogger(__name__)
+
+# Open-Meteo's free tier is limited per IP address (and each location counts as one call), and hosting
+# platforms share IPs between customers. Keep our own concurrency low and say clearly when we're throttled.
+_outbound = threading.BoundedSemaphore(2)
+RETRY_STATUSES = (429, 500, 502, 503, 504)
+ATTEMPTS = 3
+USER_AGENT = "weather-aware-truck-routing/1.0 (take-home project)"
 
 
 @dataclass(frozen=True)
@@ -86,6 +97,13 @@ def _parse(block: dict) -> HourlySeries:
     )
 
 
+def _reason(response: requests.Response) -> str:
+    try:
+        return str(response.json().get("reason", "")).strip()
+    except (ValueError, AttributeError):
+        return response.text[:160].strip()
+
+
 def _fetch_chunk(points: Sequence[LatLon], start_date: date, end_date: date) -> list[HourlySeries]:
     params = {
         "latitude": ",".join(f"{lat:.2f}" for lat, _ in points),
@@ -101,11 +119,15 @@ def _fetch_chunk(points: Sequence[LatLon], start_date: date, end_date: date) -> 
     if settings.OPEN_METEO_API_KEY:
         params["apikey"] = settings.OPEN_METEO_API_KEY
 
-    last_error = "Weather service unavailable."
-    for attempt in range(2):
+    last_error = "The weather service is unavailable."
+    for attempt in range(ATTEMPTS):
         try:
-            response = requests.get(settings.OPEN_METEO_URL, params=params, timeout=(5, 30))
-        except requests.RequestException:
+            with _outbound:
+                response = requests.get(
+                    settings.OPEN_METEO_URL, params=params, timeout=(5, 30), headers={"User-Agent": USER_AGENT}
+                )
+        except requests.RequestException as exc:
+            logger.warning("Open-Meteo request failed: %s", exc)
             last_error = "Could not reach the weather service."
         else:
             if response.status_code == 200:
@@ -114,18 +136,32 @@ def _fetch_chunk(points: Sequence[LatLon], start_date: date, end_date: date) -> 
                 if len(blocks) != len(points):
                     raise UpstreamError("Weather service returned an unexpected number of locations.")
                 return [_parse(b) for b in blocks]
-            if response.status_code in (429, 500, 502, 503, 504):
-                last_error = "The weather service is busy. Please try again shortly."
-            else:
-                reason = ""
-                try:
-                    reason = response.json().get("reason", "")
-                except ValueError:
-                    pass
+
+            reason = _reason(response)
+            logger.warning("Open-Meteo HTTP %s: %s", response.status_code, reason)
+            if response.status_code not in RETRY_STATUSES:
                 raise UpstreamError(f"Weather service error: {reason or response.status_code}")
-        if attempt == 0:
-            time.sleep(0.6)
+            if response.status_code == 429:
+                last_error = f"The free weather service is rate-limiting requests ({reason or 'HTTP 429'}). Please try again later."
+                if "hourly" in reason.lower() or "daily" in reason.lower():
+                    break  # waiting a couple of seconds can't clear an hourly/daily limit
+            else:
+                last_error = f"The weather service is temporarily unavailable (HTTP {response.status_code}). Please try again shortly."
+        if attempt < ATTEMPTS - 1:
+            time.sleep(0.8 * (attempt + 1))
     raise UpstreamError(last_error)
+
+
+def probe() -> dict:
+    """One real, uncached Open-Meteo request, for diagnosing a deployment (see /api/health/weather/)."""
+    today = datetime.now(timezone.utc).date()
+    started = time.monotonic()
+    try:
+        _fetch_chunk([(35.0, -100.0)], today, today)
+        ok, message = True, "Open-Meteo responded normally."
+    except UpstreamError as exc:
+        ok, message = False, str(exc)
+    return {"ok": ok, "message": message, "elapsed_ms": round((time.monotonic() - started) * 1000)}
 
 
 def fetch_hourly(points: Sequence[LatLon], start: datetime, end: datetime) -> list[HourlySeries]:
@@ -146,7 +182,7 @@ def fetch_hourly(points: Sequence[LatLon], start: datetime, end: datetime) -> li
 
     chunks = [missing[i : i + CHUNK_SIZE] for i in range(0, len(missing), CHUNK_SIZE)]
     if chunks:
-        with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+        with ThreadPoolExecutor(max_workers=min(2, len(chunks))) as pool:
             results = list(pool.map(lambda c: _fetch_chunk(c, start_date, end_date), chunks))
         fresh = {key(p): series for chunk, res in zip(chunks, results) for p, series in zip(chunk, res)}
         cache.set_many(fresh, CACHE_TTL)

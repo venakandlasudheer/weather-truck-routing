@@ -36,6 +36,11 @@ class ApiTests(APISimpleTestCase):
     def test_health(self):
         self.assertEqual(self.client.get("/api/health/").json(), {"status": "ok"})
 
+    def test_weather_diagnostics_endpoint(self):
+        with patch("planner.services.weather.probe", return_value={"ok": False, "message": "limited", "elapsed_ms": 5}):
+            body = self.client.get("/api/health/weather/").json()
+        self.assertEqual(body, {"ok": False, "message": "limited", "elapsed_ms": 5})
+
     def test_analyze_happy_path_shape(self):
         paths = [make_path([(-100, 35), (-90, 35)]), make_path([(-100, 35), (-95, 37.5), (-90, 35)])]
         with patch.object(analysis, "find_routes", return_value=paths), patch.object(analysis, "fetch_hourly", side_effect=calm):
@@ -105,4 +110,4 @@ class ApiTests(APISimpleTestCase):
     def test_heatmap_rejects_oversized_or_invalid_input(self):
         base = {"departure": (timezone.now() + timedelta(days=1)).isoformat(), "load_weight_lb": 40_000}
         self.assertEqual(self.client.post("/api/heatmap/", {**base, "points": [[95, 0]]}, format="json").status_code, 400)
-        self.assertEqual(self.client.post("/api/heatmap/", {**base, "points": [[1, 1]] * 801}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/heatmap/", {**base, "points": [[1, 1]] * 401}, format="json").status_code, 400)

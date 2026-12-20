@@ -34,7 +34,7 @@ npm run dev                     # http://localhost:5173  (proxies /api to :8000)
 
 Weather comes from [Open-Meteo](https://open-meteo.com/), which needs **no API key**. The basemap uses OpenFreeMap tiles, also keyless (override with `VITE_MAP_STYLE`).
 
-Tests: `cd backend && python manage.py test` (69 tests, no network needed). Type-check the UI: `cd frontend && npm run typecheck`.
+Tests: `cd backend && python manage.py test` (75 tests, no network needed). Type-check the UI: `cd frontend && npm run typecheck`.
 
 ## Deploy
 
@@ -48,7 +48,7 @@ One Docker service serves both the API and the built React app (WhiteNoise), so 
 ```
 React (Vite, TypeScript, MapLibre GL)
    │  POST /api/analyze     routes + checkpoints + risk + recommendation
-   │  POST /api/heatmap     49 hourly risk values for ~700 corridor points
+   │  POST /api/heatmap     49 hourly risk values for ~170-220 corridor points
    │  GET  /api/geocode     place autocomplete
    ▼
 Django + DRF (stateless: no database)
@@ -60,7 +60,7 @@ Django + DRF (stateless: no database)
    services/corridor + heatmap
 ```
 
-**Why the heatmap is a separate request.** `/analyze` returns as soon as routes and checkpoint risk are ready, so results appear quickly. The frontend then requests `/heatmap`, which returns all 49 hours for every corridor point **in one payload** (about 600 KB raw, far smaller gzipped). Dragging the slider therefore never touches the network: it swaps one number per point and updates one MapLibre source. The slider state lives in `MapSection`, so scrubbing re-renders only the map and the slider, not the rest of the page.
+**Why the heatmap is a separate request.** `/analyze` returns as soon as routes and checkpoint risk are ready, so results appear quickly. The frontend then requests `/heatmap`, which returns all 49 hours for every corridor point **in one payload** (roughly 150 KB raw, far smaller gzipped). Dragging the slider therefore never touches the network: it swaps one number per point and updates one MapLibre source. The slider state lives in `MapSection`, so scrubbing re-renders only the map and the slider, not the rest of the page.
 
 ## Weather and risk logic
 
@@ -94,7 +94,7 @@ Mapbox returns up to two alternatives. When a corridor has one obvious highway i
 
 ## Performance notes
 
-- Open-Meteo is called **once per analysis** for all checkpoints of all routes (50 locations per request, requests in parallel), then cached in-process for 30 minutes keyed by 0.01° grid cell and date window. Overlapping alternatives share cache entries.
+- Open-Meteo is called **once per analysis** for all checkpoints of all routes (50 locations per request, at most 2 requests in flight), then cached in-process for 30 minutes keyed by 0.01° grid cell and date window. Overlapping alternatives share cache entries.
 - Route display geometry is simplified (Douglas–Peucker, ~45 m) and cut into runs of equal risk, so the map draws a few thousand vertices rather than tens of thousands.
 - A synthetic 3,500-mile trip with 30,000-vertex routes and 10-mile checkpoints analyses in about 1.5 s of server compute, excluding upstream calls.
 - The heatmap is a GPU `heatmap` layer, and only points with non-zero risk are sent to it.
@@ -106,7 +106,9 @@ Mapbox returns up to two alternatives. When a corridor has one obvious highway i
 - **Time zone.** Departure is interpreted in the **browser's** time zone and all times are displayed in it, with a note in the form. Using the origin's time zone would need a time-zone lookup.
 - **Forecast horizon.** Open-Meteo forecasts reach about 16 days; departures are limited to 14 days ahead. If a long trip's ETA passes the end of the data, the nearest available hour is used and a warning is shown.
 - **Heatmap time axis.** The 0–48 h slider counts from **departure**, and the heatmap uses the **same load weight** as the trip, so its colours match the checkpoint risks.
-- The heatmap grid is coarse (~25 mi along the route, with samples ~12 mi either side), which is a trade-off between smoothness and forecast API calls.
+- The heatmap grid is coarse (~40 mi along the route, with samples ~12 mi either side, capped at 220 points), a deliberate trade-off between smoothness and forecast API calls.
+- **Open-Meteo free-tier quota.** The free API limits each IP address to roughly 600 calls a minute, 5,000 an hour and 10,000 a day, and counts every location as a call. A typical long trip uses about 95 calls for checkpoints plus about 170 for the heatmap, and repeats of the same trip are served from cache. Hosting platforms share IP addresses, so a busy neighbour can trigger a 429; the app retries briefly, then tells the user what the weather service said. If that becomes a problem, set `OPEN_METEO_API_KEY` (and `OPEN_METEO_URL=https://customer-api.open-meteo.com/v1/forecast`) to use a paid plan.
+- **Diagnosing a deployment.** `GET /api/health/weather/` makes one real Open-Meteo request and returns `{ok, message, elapsed_ms}`, which shows whether the host's IP is being rate-limited.
 - Route names are letters; naming routes by the highways they use would need turn-by-turn steps.
 - Open-Meteo's free tier is for non-commercial use.
 
@@ -120,7 +122,7 @@ Mapbox returns up to two alternatives. When a corridor has one obvious highway i
 ```
 Returns `routes` (sorted best-first, each with `summary`, `segments`, `checkpoints`), `recommendation`, `meta.warnings` and `corridor`. Errors use one shape: `{"error": {"code", "message", "fields"?}}` with 400 (validation), 422 (no route), 502 (upstream failure) or 503 (token missing).
 
-`POST /api/heatmap/` takes `{points: [[lat, lon], …], departure, load_weight_lb}` and returns `{start, hours: 49, points: [{lat, lon, level[49], wind[49], rain[49], snow[49]}]}`.
+`POST /api/heatmap/` takes `{points: [[lat, lon], …] (max 400), departure, load_weight_lb}` and returns `{start, hours: 49, points: [{lat, lon, level[49], wind[49], rain[49], snow[49]}]}`.
 
 `GET /api/geocode/?q=dallas` returns `{results: [{label, lat, lon}]}`.
 
