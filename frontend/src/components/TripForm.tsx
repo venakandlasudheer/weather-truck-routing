@@ -28,6 +28,7 @@ export function TripForm({ busy, onSubmit }: Props) {
   const [departure, setDeparture] = useState(() => toLocalInputValue(nextHour()));
   const [weight, setWeight] = useState("");
   const [interval, setInterval] = useState<TripRequest["interval_miles"]>(25);
+  const [demo, setDemo] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
 
   const validate = (): Errors => {
@@ -56,6 +57,7 @@ export function TripForm({ busy, onSubmit }: Props) {
       departure: new Date(departure).toISOString(),
       load_weight_lb: Number(weight),
       interval_miles: interval,
+      weather_mode: demo ? "demo" : "live",
     });
   };
 
@@ -126,6 +128,17 @@ export function TripForm({ busy, onSubmit }: Props) {
             ))}
           </div>
         </fieldset>
+
+        <div className="demo-toggle">
+          <label className="switch">
+            <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} />
+            <span>Simulate a storm (demo)</span>
+          </label>
+          <p className="hint">
+            Replaces the live forecast with a built-in storm over Texas, Kansas and Colorado so every risk level can be shown.
+            Use Dallas to Denver. Results are labelled as demo weather.
+          </p>
+        </div>
 
         <button type="submit" className="primary" disabled={busy}>
           {busy ? "Checking routes…" : <>Generate route options <ArrowIcon /></>}

@@ -38,7 +38,10 @@ export function HeatmapSection({ status, heatmap, enabled, onEnabled, hour, onHo
         </p>
       )}
 
-      {status === "ready" && heatmap && heatmap.source !== "open-meteo" && (
+      {status === "ready" && heatmap?.source === "demo" && (
+        <p className="status-line">Demo mode: this heatmap shows a simulated storm, not a real forecast.</p>
+      )}
+      {status === "ready" && heatmap?.source === "met.no" && (
         <p className="status-line">Backup forecast source (MET Norway) in use: the main weather service is over its free quota.</p>
       )}
 

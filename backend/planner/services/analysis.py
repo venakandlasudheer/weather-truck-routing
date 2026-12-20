@@ -10,6 +10,7 @@ from . import corridor
 from .geometry import Coord, RoutePath, sample_miles, simplify
 from .mapbox import Place
 from .risk import Assessment, Candidate, Risk, assess, attribute_miles, explain_choice, rank_key, summarize
+from .demo_weather import SOURCE_DEMO, fetch_demo_hourly
 from .route_finder import find_routes
 from .weather import SOURCE_PRIMARY, HourlySeries, WeatherSample, fetch_hourly, hour_floor
 
@@ -83,7 +84,12 @@ def _worst_checkpoint(checkpoints: list[dict]) -> dict | None:
 
 
 def analyze(
-    origin: Place, destination: Place, departure: datetime, load_weight_lb: float, interval_miles: int
+    origin: Place,
+    destination: Place,
+    departure: datetime,
+    load_weight_lb: float,
+    interval_miles: int,
+    weather_mode: str = "live",
 ) -> dict:
     paths = find_routes(origin, destination)
     plans = [plan_checkpoints(p, departure, interval_miles) for p in paths]
@@ -91,10 +97,16 @@ def analyze(
     # One batched forecast request covers every checkpoint of every route.
     flat = [(cp.lat, cp.lon) for plan in plans for cp in plan]
     latest_eta = max(cp.eta for plan in plans for cp in plan)
-    series: list[HourlySeries] = fetch_hourly(flat, hour_floor(departure), latest_eta + timedelta(hours=1))
+    fetcher = fetch_demo_hourly if weather_mode == "demo" else fetch_hourly
+    series: list[HourlySeries] = fetcher(flat, hour_floor(departure), latest_eta + timedelta(hours=1))
 
     warnings: list[str] = []
-    if any(s.source != SOURCE_PRIMARY for s in series):
+    if any(s.source == SOURCE_DEMO for s in series):
+        warnings.append(
+            "Demo mode: the weather is a simulated storm over Texas, Kansas and Colorado, not a real forecast. "
+            "Use Dallas to Denver to see it."
+        )
+    elif any(s.source != SOURCE_PRIMARY for s in series):
         warnings.append(
             "The main weather service is over its free quota, so this forecast comes from the backup source "
             "(MET Norway). Snow is estimated from temperature, and gusts aren't available."
@@ -177,6 +189,7 @@ def analyze(
             "departure": iso(departure),
             "interval_miles": interval_miles,
             "load_weight_lb": load_weight_lb,
+            "weather_mode": weather_mode,
             "warnings": warnings,
         },
         "origin": {"lat": origin.lat, "lon": origin.lon, "label": origin.label},

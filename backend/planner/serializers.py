@@ -35,6 +35,7 @@ class AnalyzeSerializer(serializers.Serializer):
     departure = serializers.DateTimeField()
     load_weight_lb = serializers.FloatField(min_value=1, max_value=MAX_LOAD_LB)
     interval_miles = serializers.ChoiceField(choices=[10, 25, 50], default=25)
+    weather_mode = serializers.ChoiceField(choices=["live", "demo"], default="live")
 
     def validate_departure(self, value):
         return _check_departure(value)
@@ -57,6 +58,7 @@ class HeatmapSerializer(serializers.Serializer):
     )
     departure = serializers.DateTimeField()
     load_weight_lb = serializers.FloatField(min_value=1, max_value=MAX_LOAD_LB)
+    weather_mode = serializers.ChoiceField(choices=["live", "demo"], default="live")
 
     def validate_departure(self, value):
         return _check_departure(value)

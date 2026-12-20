@@ -15,6 +15,7 @@ export interface TripRequest {
   departure: string; // ISO-8601 instant
   load_weight_lb: number;
   interval_miles: 10 | 25 | 50;
+  weather_mode: "live" | "demo"; // "demo" = built-in simulated storm, for walkthroughs
 }
 
 export interface Checkpoint {
@@ -78,7 +79,7 @@ export interface Recommendation {
 }
 
 export interface Analysis {
-  meta: { departure: string; interval_miles: number; load_weight_lb: number; warnings: string[] };
+  meta: { departure: string; interval_miles: number; load_weight_lb: number; weather_mode: "live" | "demo"; warnings: string[] };
   origin: Place;
   destination: Place;
   routes: Route[]; // already sorted best-first
@@ -98,6 +99,6 @@ export interface HeatmapPoint {
 export interface HeatmapData {
   start: string; // ISO instant of hour 0
   hours: number; // 49 -> offsets 0..48
-  source: string; // "open-meteo", or "met.no" when the backup forecast source was used
+  source: string; // "open-meteo", "met.no" (backup source) or "demo" (simulated storm)
   points: HeatmapPoint[];
 }

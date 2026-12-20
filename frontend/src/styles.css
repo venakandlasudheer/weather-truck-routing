@@ -95,6 +95,10 @@ button.text-link { border: 0; background: none; padding: 4px; color: var(--teal-
 button.text-link:disabled { opacity: 0.5; cursor: default; }
 button.link { border: 0; background: none; padding: 0; color: var(--teal-dark); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
+.demo-toggle { padding: 12px 14px; border: 1px dashed #b7cbc6; border-radius: 12px; background: #f7fafa; display: grid; gap: 4px; }
+.demo-toggle .hint { margin-left: 26px; }
+.count-chip b { font-weight: 500; color: var(--bad); }
+
 /* ---------- Results card ---------- */
 .intel-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .intel-card > * { min-width: 0; }

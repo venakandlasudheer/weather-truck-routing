@@ -41,6 +41,7 @@ class AnalyzeView(APIView):
             departure=data["departure"],
             load_weight_lb=data["load_weight_lb"],
             interval_miles=data["interval_miles"],
+            weather_mode=data["weather_mode"],
         )
         return Response(result)
 
@@ -52,4 +53,4 @@ class HeatmapView(APIView):
         serializer = HeatmapSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        return Response(heatmap.build_heatmap(data["points"], data["departure"], data["load_weight_lb"]))
+        return Response(heatmap.build_heatmap(data["points"], data["departure"], data["load_weight_lb"], data["weather_mode"]))

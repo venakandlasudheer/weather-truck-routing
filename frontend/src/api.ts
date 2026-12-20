@@ -48,6 +48,6 @@ export async function searchPlaces(query: string, signal?: AbortSignal): Promise
 export const analyzeTrip = (trip: TripRequest, signal?: AbortSignal) => post<Analysis>("/api/analyze/", trip, signal);
 
 export const fetchHeatmap = (
-  req: { points: [number, number][]; departure: string; load_weight_lb: number },
+  req: { points: [number, number][]; departure: string; load_weight_lb: number; weather_mode: TripRequest["weather_mode"] },
   signal?: AbortSignal,
 ) => post<HeatmapData>("/api/heatmap/", req, signal);

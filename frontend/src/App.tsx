@@ -35,7 +35,7 @@ export default function App() {
     setHeatStatus("loading");
     try {
       const data = await fetchHeatmap(
-        { points: result.corridor, departure: trip.departure, load_weight_lb: trip.load_weight_lb },
+        { points: result.corridor, departure: trip.departure, load_weight_lb: trip.load_weight_lb, weather_mode: trip.weather_mode },
         signal,
       );
       setHeatmap(data);
@@ -100,7 +100,7 @@ export default function App() {
                 <h2 id="intel-title">Route comparison</h2>
               </div>
               {phase.name === "ready" && analysis && (
-                <span className="count-chip">{analysis.routes.length} {analysis.routes.length === 1 ? "option" : "options"} generated</span>
+                <span className="count-chip">{analysis.meta.weather_mode === "demo" && <b>Demo weather · </b>}{analysis.routes.length} {analysis.routes.length === 1 ? "option" : "options"} generated</span>
               )}
             </div>
 

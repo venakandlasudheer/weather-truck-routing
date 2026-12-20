@@ -34,7 +34,7 @@ npm run dev                     # http://localhost:5173  (proxies /api to :8000)
 
 Weather comes from [Open-Meteo](https://open-meteo.com/), which needs **no API key**. The basemap uses OpenFreeMap tiles, also keyless (override with `VITE_MAP_STYLE`).
 
-Tests: `cd backend && python manage.py test` (86 tests, no network needed). Type-check the UI: `cd frontend && npm run typecheck`.
+Tests: `cd backend && python manage.py test` (95 tests, no network needed). Type-check the UI: `cd frontend && npm run typecheck`.
 
 ## Deploy
 
@@ -130,10 +130,14 @@ Returns `routes` (sorted best-first, each with `summary`, `segments`, `checkpoin
 
 The suite covers every boundary in the risk table and each load rule; ranking priority and tie handling; ETA interpolation and that weather is sampled at the ETA (a time-boxed storm is hit only by a truck that arrives during it); route diversity logic (duplicates dropped, detour fallback, quota cap); Open-Meteo batching, caching, unit parameters and error mapping; and the API contract including validation and error statuses. I also checked that the tests fail when rules are deliberately broken (load-rule thresholds, boundary operators, ranking order, sampling at departure instead of ETA).
 
+## Demo mode (simulated storm)
+
+Live weather can't be summoned on demand, so a reviewer might only ever see a calm, all-green forecast. Ticking **Simulate a storm (demo)** replaces the forecast with a deterministic, built-in storm system (`services/demo_weather.py`): gale-force wind over the Texas Panhandle, a snow band over Kansas, a rain band near Lubbock, and mountain snow near Denver, each moving and fading over time. On a **Dallas → Denver** trip it exercises every risk band, the 30,000 and 40,000 lb load rules, and recommends a route that is *not* the fastest. It is off by default, makes no weather API calls, and is labelled everywhere it appears ("Demo weather" chip, heatmap note, warning). The tests check that every band is reachable and that heavier loads make the same storm worse.
+
 ## Walkthrough outline (5–10 min)
 
 1. **Demo (2 min):** the example trip; the recommendation and its reason; compare the three cards; click a route on the map; open a checkpoint popup.
-2. **Heatmap (1 min):** drag the slider and show the storm moving, matching the checkpoint risks.
+2. **Heatmap (1 min):** drag the slider and show the storm moving, matching the checkpoint risks. Use demo mode if the live forecast is calm.
 3. **Logic (3 min):** ETA-based sampling (`geometry.py`, `analysis.py`), then `risk.py`: thresholds, load rules, ranking, and the judgment calls above.
 4. **Engineering (2 min):** batching and caching, the heatmap payload design, the tests.
 5. **Limits and next steps (1 min):** truck-aware routing, hours-of-service, origin time zone.
