@@ -89,6 +89,15 @@ GEOCODE_COUNTRY = os.environ.get("GEOCODE_COUNTRY", "us")
 OPEN_METEO_URL = os.environ.get("OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast")
 OPEN_METEO_API_KEY = os.environ.get("OPEN_METEO_API_KEY", "")  # only for the paid "customer" endpoint
 
+# Backup forecast source (MET Norway, free, no key) used when Open-Meteo's free quota is exhausted.
+# MET Norway requires an identifying User-Agent with contact details: put your own repo URL or email here.
+WEATHER_FALLBACK = os.environ.get("WEATHER_FALLBACK", "1") == "1"
+METNO_URL = os.environ.get("METNO_URL", "https://api.met.no/weatherapi/locationforecast/2.0/compact")
+METNO_USER_AGENT = os.environ.get(
+    "METNO_USER_AGENT",
+    "weather-aware-truck-routing/1.0 (https://github.com/venakandlasudheer/weather-truck-routing)",
+)
+
 # Mapbox's driving profile models cars. Trucks are governed and slower, so scale ETAs.
 TRUCK_DURATION_FACTOR = float(os.environ.get("TRUCK_DURATION_FACTOR", "1.10"))
 

@@ -6,7 +6,7 @@ from typing import Sequence
 
 from .analysis import iso
 from .risk import assess
-from .weather import fetch_hourly, hour_floor
+from .weather import SOURCE_PRIMARY, fetch_hourly, hour_floor
 
 HOURS = 49  # offsets 0..48 inclusive
 
@@ -26,4 +26,5 @@ def build_heatmap(points: Sequence[Sequence[float]], departure: datetime, load_w
             rain.append(round(s.rain_in_hr, 2))
             snow.append(round(s.snow_in_hr, 2))
         out.append({"lat": lat, "lon": lon, "level": level, "wind": wind, "rain": rain, "snow": snow})
-    return {"start": iso(start), "hours": HOURS, "points": out}
+    source = SOURCE_PRIMARY if all(s.source == SOURCE_PRIMARY for s in series) else "met.no"
+    return {"start": iso(start), "hours": HOURS, "source": source, "points": out}

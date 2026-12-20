@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 from django.core.cache import cache
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from planner.errors import UpstreamError
 from planner.services import weather
@@ -94,6 +94,7 @@ def limited(reason, status=429):
     return r
 
 
+@override_settings(WEATHER_FALLBACK=False)
 class RateLimitTests(SimpleTestCase):
     def setUp(self):
         cache.clear()
@@ -132,3 +133,119 @@ class RateLimitTests(SimpleTestCase):
             result = weather.probe()
         self.assertFalse(result["ok"])
         self.assertIn("Daily", result["message"])
+
+
+def metno_json(temp_c=5.0, wind_ms=10.0, mm=2.54, start="2026-12-20T00:00:00Z", hourly=60, six_hourly=8):
+    t0 = datetime.strptime(start, "%Y-%m-%dT%H:%M:%SZ")
+    rows = []
+    for h in range(hourly):
+        rows.append({
+            "time": (t0 + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "data": {
+                "instant": {"details": {"air_temperature": temp_c, "wind_speed": wind_ms}},
+                "next_1_hours": {"details": {"precipitation_amount": mm}},
+            },
+        })
+    for k in range(six_hourly):
+        rows.append({
+            "time": (t0 + timedelta(hours=hourly + 6 * k)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "data": {
+                "instant": {"details": {"air_temperature": temp_c, "wind_speed": wind_ms}},
+                "next_6_hours": {"details": {"precipitation_amount": mm * 6}},
+            },
+        })
+    return {"properties": {"timeseries": rows}}
+
+
+class BackupSourceTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        for target in (patch.object(weather.time, "sleep"), patch.object(weather, "datetime", wraps=datetime)):
+            mocked = target.start()
+            self.addCleanup(target.stop)
+        mocked.now.return_value = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+
+    def router(self, om_response, metno_payload=None, metno_status=200):
+        calls = {"om": 0, "metno": 0}
+
+        def fake_get(url, params, timeout, headers=None):
+            if "open-meteo" in url:
+                calls["om"] += 1
+                return om_response
+            calls["metno"] += 1
+            r = MagicMock(status_code=metno_status)
+            r.json.return_value = metno_payload
+            return r
+
+        return fake_get, calls
+
+    def test_conversion_wind_rain_and_snow(self):
+        start = datetime(2026, 12, 20, 0, tzinfo=timezone.utc)
+        end = start + timedelta(hours=5)
+        rain = weather._metno_to_series(metno_json(temp_c=5.0, wind_ms=10.0, mm=2.54)["properties"]["timeseries"], start, end)
+        self.assertAlmostEqual(rain.wind[0], 22.37, places=1)  # 10 m/s in mph
+        self.assertAlmostEqual(rain.rain[0], 0.10, places=3)  # 2.54 mm = 0.10 in
+        self.assertEqual(rain.snow[0], 0.0)
+        self.assertAlmostEqual(rain.temp[0], 41.0)
+        self.assertEqual(rain.source, "met.no")
+        snow = weather._metno_to_series(metno_json(temp_c=-3.0, mm=2.54)["properties"]["timeseries"], start, end)
+        self.assertEqual(snow.rain[0], 0.0)
+        self.assertAlmostEqual(snow.snow[0], 1.0, places=3)  # 0.10 in water x 10
+
+    def test_six_hourly_data_is_resampled_to_hourly(self):
+        start = datetime(2026, 12, 20, 0, tzinfo=timezone.utc)
+        series = weather._metno_to_series(metno_json()["properties"]["timeseries"], start, start + timedelta(hours=90))
+        self.assertGreaterEqual(len(series.wind), 80)
+        self.assertAlmostEqual(series.rain[70], 0.10, places=3)  # 6-hour total spread over 6 hours
+
+    def test_falls_back_when_primary_quota_is_exhausted(self):
+        fake, calls = self.router(limited("Daily API request limit exceeded. Please try again tomorrow."), metno_json())
+        with patch.object(weather.requests, "get", side_effect=fake):
+            result = weather.fetch_hourly([(35.0, -95.0), (36.0, -96.0)], START, START + timedelta(hours=3))
+        self.assertEqual({s.source for s in result}, {"met.no"})
+        self.assertEqual(calls, {"om": 1, "metno": 2})
+
+    def test_primary_is_skipped_during_cooldown_and_cached_results_reused(self):
+        fake, calls = self.router(limited("Daily API request limit exceeded."), metno_json())
+        with patch.object(weather.requests, "get", side_effect=fake):
+            weather.fetch_hourly([(35.0, -95.0)], START, START)
+            weather.fetch_hourly([(36.0, -96.0)], START, START)  # new point, primary known to be down
+            weather.fetch_hourly([(36.0, -96.0)], START, START)  # cached
+        self.assertEqual(calls, {"om": 1, "metno": 2})
+
+    def test_transient_primary_failure_also_falls_back_without_a_cooldown(self):
+        fake, calls = self.router(limited("boom", status=503), metno_json())
+        with patch.object(weather.requests, "get", side_effect=fake):
+            result = weather.fetch_hourly([(35.0, -95.0)], START, START)
+        self.assertEqual(result[0].source, "met.no")
+        self.assertIsNone(cache.get(weather.PRIMARY_DOWN_KEY))
+
+    def test_both_sources_failing_reports_both(self):
+        fake, _ = self.router(limited("Daily API request limit exceeded."), None, metno_status=500)
+        with patch.object(weather.requests, "get", side_effect=fake):
+            with self.assertRaisesRegex(UpstreamError, "Daily.*backup weather source also failed.*HTTP 500"):
+                weather.fetch_hourly([(35.0, -95.0)], START, START)
+
+    @override_settings(WEATHER_FALLBACK=False)
+    def test_fallback_can_be_disabled(self):
+        fake, calls = self.router(limited("Daily API request limit exceeded."), metno_json())
+        with patch.object(weather.requests, "get", side_effect=fake):
+            with self.assertRaises(UpstreamError):
+                weather.fetch_hourly([(35.0, -95.0)], START, START)
+        self.assertEqual(calls["metno"], 0)
+
+    def test_metno_requests_identify_the_application(self):
+        seen = {}
+
+        def fake_get(url, params, timeout, headers=None):
+            if "open-meteo" in url:
+                return limited("Daily API request limit exceeded.")
+            seen["headers"], seen["params"] = headers, params
+            r = MagicMock(status_code=200)
+            r.json.return_value = metno_json()
+            return r
+
+        with patch.object(weather.requests, "get", side_effect=fake_get):
+            weather.fetch_hourly([(35.0, -95.0)], START, START)
+        self.assertIn("github.com", seen["headers"]["User-Agent"])
+        self.assertEqual(seen["params"], {"lat": "35.0000", "lon": "-95.0000"})

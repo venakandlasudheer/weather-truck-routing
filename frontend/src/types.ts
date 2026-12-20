@@ -98,5 +98,6 @@ export interface HeatmapPoint {
 export interface HeatmapData {
   start: string; // ISO instant of hour 0
   hours: number; // 49 -> offsets 0..48
+  source: string; // "open-meteo", or "met.no" when the backup forecast source was used
   points: HeatmapPoint[];
 }

@@ -146,3 +146,26 @@ class CorridorAndHeatmapTests(SimpleTestCase):
         self.assertEqual(set(light["points"][0]["level"]), {2})  # HIGH
         self.assertEqual(set(heavy["points"][0]["level"]), {3})  # SEVERE
         self.assertEqual(light["start"], "2026-12-20T08:00:00Z")
+
+
+class BackupSourceReportingTests(SimpleTestCase):
+    def test_analysis_warns_when_backup_weather_is_used(self):
+        from dataclasses import replace
+
+        def backup(points, start, end):
+            return [replace(series(midnight(start)), source="met.no") for _ in points]
+
+        result = run([make_path(DIRECT)], backup)
+        self.assertTrue(any("MET Norway" in w for w in result["meta"]["warnings"]))
+
+    def test_no_warning_with_the_primary_source(self):
+        result = run([make_path(DIRECT)], storm_over_direct_route())
+        self.assertFalse(any("MET Norway" in w for w in result["meta"]["warnings"]))
+
+    def test_heatmap_reports_its_source(self):
+        from dataclasses import replace
+
+        with patch.object(heatmap, "fetch_hourly", side_effect=lambda p, s, e: [replace(series(midnight(s)), source="met.no") for _ in p]):
+            self.assertEqual(heatmap.build_heatmap([[35.0, -95.0]], DEPARTURE, 20_000)["source"], "met.no")
+        with patch.object(heatmap, "fetch_hourly", side_effect=lambda p, s, e: [series(midnight(s)) for _ in p]):
+            self.assertEqual(heatmap.build_heatmap([[35.0, -95.0]], DEPARTURE, 20_000)["source"], "open-meteo")

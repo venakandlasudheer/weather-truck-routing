@@ -21,3 +21,7 @@ class UpstreamError(ServiceError):
 class NoRouteError(ServiceError):
     status = 422
     code = "no_route"
+
+
+class QuotaExceeded(UpstreamError):
+    """An hourly/daily quota is used up, so retrying within seconds is pointless."""

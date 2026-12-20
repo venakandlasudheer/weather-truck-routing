@@ -34,7 +34,7 @@ npm run dev                     # http://localhost:5173  (proxies /api to :8000)
 
 Weather comes from [Open-Meteo](https://open-meteo.com/), which needs **no API key**. The basemap uses OpenFreeMap tiles, also keyless (override with `VITE_MAP_STYLE`).
 
-Tests: `cd backend && python manage.py test` (75 tests, no network needed). Type-check the UI: `cd frontend && npm run typecheck`.
+Tests: `cd backend && python manage.py test` (86 tests, no network needed). Type-check the UI: `cd frontend && npm run typecheck`.
 
 ## Deploy
 
@@ -107,8 +107,8 @@ Mapbox returns up to two alternatives. When a corridor has one obvious highway i
 - **Forecast horizon.** Open-Meteo forecasts reach about 16 days; departures are limited to 14 days ahead. If a long trip's ETA passes the end of the data, the nearest available hour is used and a warning is shown.
 - **Heatmap time axis.** The 0–48 h slider counts from **departure**, and the heatmap uses the **same load weight** as the trip, so its colours match the checkpoint risks.
 - The heatmap grid is coarse (~40 mi along the route, with samples ~12 mi either side, capped at 220 points), a deliberate trade-off between smoothness and forecast API calls.
-- **Open-Meteo free-tier quota.** The free API limits each IP address to roughly 600 calls a minute, 5,000 an hour and 10,000 a day, and counts every location as a call. A typical long trip uses about 95 calls for checkpoints plus about 170 for the heatmap, and repeats of the same trip are served from cache. Hosting platforms share IP addresses, so a busy neighbour can trigger a 429; the app retries briefly, then tells the user what the weather service said. If that becomes a problem, set `OPEN_METEO_API_KEY` (and `OPEN_METEO_URL=https://customer-api.open-meteo.com/v1/forecast`) to use a paid plan.
-- **Diagnosing a deployment.** `GET /api/health/weather/` makes one real Open-Meteo request and returns `{ok, message, elapsed_ms}`, which shows whether the host's IP is being rate-limited.
+- **Open-Meteo free-tier quota.** The free API limits each IP address to roughly 600 calls a minute, 5,000 an hour and 10,000 a day, and counts every location as a call. A typical long trip uses about 95 calls for checkpoints plus about 170 for the heatmap, and repeats of the same trip are served from cache. Hosting platforms share IP addresses, so other apps on the same host can use up the quota. When Open-Meteo refuses (quota or outage), the app **automatically switches to MET Norway's free forecast API** (`weather.py`) and says so in the UI. The backup is less precise: it has no snowfall (snow is estimated from air temperature, 10:1), no gusts, and needs one request per location. After a quota error the primary source is skipped for 10 minutes, and backup data is cached for 10 minutes so the primary is retried soon. Disable with `WEATHER_FALLBACK=0`, and set `METNO_USER_AGENT` to your own repo URL or email, which MET Norway requires. A paid Open-Meteo plan (`OPEN_METEO_API_KEY`, `OPEN_METEO_URL=https://customer-api.open-meteo.com/v1/forecast`) is the other way out.
+- **Diagnosing a deployment.** `GET /api/health/weather/` makes one real Open-Meteo request and returns `{ok, message, elapsed_ms}`, which shows whether the host's IP is being rate-limited (the app keeps working through the backup source either way).
 - Route names are letters; naming routes by the highways they use would need turn-by-turn steps.
 - Open-Meteo's free tier is for non-commercial use.
 

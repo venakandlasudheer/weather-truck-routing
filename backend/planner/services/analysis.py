@@ -11,7 +11,7 @@ from .geometry import Coord, RoutePath, sample_miles, simplify
 from .mapbox import Place
 from .risk import Assessment, Candidate, Risk, assess, attribute_miles, explain_choice, rank_key, summarize
 from .route_finder import find_routes
-from .weather import HourlySeries, WeatherSample, fetch_hourly, hour_floor
+from .weather import SOURCE_PRIMARY, HourlySeries, WeatherSample, fetch_hourly, hour_floor
 
 ROUTE_NAMES = "ABCDEFG"
 SEGMENT_SIMPLIFY_DEG = 0.0004  # ~45 m: invisible on the map, ~10x fewer vertices
@@ -94,6 +94,11 @@ def analyze(
     series: list[HourlySeries] = fetch_hourly(flat, hour_floor(departure), latest_eta + timedelta(hours=1))
 
     warnings: list[str] = []
+    if any(s.source != SOURCE_PRIMARY for s in series):
+        warnings.append(
+            "The main weather service is over its free quota, so this forecast comes from the backup source "
+            "(MET Norway). Snow is estimated from temperature, and gusts aren't available."
+        )
     if len(paths) < 3:
         warnings.append(
             f"Only {len(paths)} distinct route{'s' if len(paths) != 1 else ''} could be found for this trip."

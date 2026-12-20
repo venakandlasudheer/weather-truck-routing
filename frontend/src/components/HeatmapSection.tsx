@@ -38,6 +38,10 @@ export function HeatmapSection({ status, heatmap, enabled, onEnabled, hour, onHo
         </p>
       )}
 
+      {status === "ready" && heatmap && heatmap.source !== "open-meteo" && (
+        <p className="status-line">Backup forecast source (MET Norway) in use: the main weather service is over its free quota.</p>
+      )}
+
       {status === "ready" && (
         <>
           <input
